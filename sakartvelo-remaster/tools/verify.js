@@ -88,10 +88,24 @@ function checkStructure() {
     'tools/docs-check.js',
     'tools/verify.js',
     'tools/serve.js',
+    'tools/check.js',
     'tools/boot-browser-test.js',
+    'tools/render-browser-test.js',
+    'tools/mesh-test.js',
+    'tools/projection-test.js',
+    'tools/data-test.js',
+    'tools/terrain-test.js',
     'game.html',
+    'js/data.js',
     'js/main.js',
     'js/3d/capability.js',
+    'js/3d/mesh.js',
+    'js/3d/projection.js',
+    'js/3d/quality.js',
+    'js/3d/context-recovery.js',
+    'js/3d/terrain.js',
+    'js/3d/native-presentation.js',
+    'js/3d/scene.js',
   ];
   for (const file of required) {
     const full = path.join(ROOT, file);
@@ -236,42 +250,138 @@ function checkBootLints() {
   pass(C, 'note: the checks in this section are lints, not reachability evidence', 'see tools/boot-browser-test.js');
 }
 
-async function checkBrowser() {
-  const C = 'browser';
+/* The pure suites. Each returns { checks, failures } so its result is folded
+   into this run rather than trusted from a separate green report — a suite that
+   passed on its own and failed in the tree would otherwise look fine. */
+const NODE_SUITES = [
+  ['tools/mesh-test.js', 'mesh'],
+  ['tools/projection-test.js', 'projection'],
+  ['tools/data-test.js', 'content'],
+  ['tools/terrain-test.js', 'terrain'],
+];
 
+function checkNodeSuites() {
+  const C = 'node-suites';
+  for (const [file, label] of NODE_SUITES) {
+    let suite;
+    try {
+      suite = require(path.join(ROOT, file));
+    } catch (error) {
+      fail(C, label + ' suite could not be loaded', String((error && error.message) || error));
+      continue;
+    }
+    let result;
+    try {
+      result = suite.run();
+    } catch (error) {
+      fail(C, label + ' suite crashed', String((error && error.stack) || error));
+      continue;
+    }
+    for (const check of result.checks) {
+      record(C, label + ': ' + check.name, check.ok, check.detail);
+    }
+  }
+}
+
+/* Rules about how the modules are allowed to be wired together. A regex over our
+   own source is a LINT, not proof that a player reaches anything (AGENTS.md §3);
+   these are labelled as such. The behaviour they stand in for is exercised by the
+   browser suites. */
+function checkArchitectureLints() {
+  const C = 'architecture-lints';
+
+  const htmlPath = path.join(ROOT, 'game.html');
+  if (!exists(htmlPath)) {
+    fail(C, 'game.html is present for linting', 'missing');
+    return;
+  }
+  const order = scriptsIn(read(htmlPath)).filter((s) => s.src).map((s) => s.src);
+
+  /* Declared dependency order. A module that reads another must be declared
+     after it, or the first frame throws on an undefined global. */
+  const dependencies = [
+    ['js/data.js', 'js/3d/terrain.js', 'terrain reads the content authority'],
+    ['js/3d/mesh.js', 'js/3d/terrain.js', 'terrain builds through the mesh builder'],
+    ['js/3d/projection.js', 'js/3d/native-presentation.js', 'the renderer frames through the projection'],
+    ['js/3d/quality.js', 'js/3d/native-presentation.js', 'the renderer sizes through the quality table'],
+    ['js/3d/native-presentation.js', 'js/3d/scene.js', 'the scene owns the renderer'],
+    ['js/3d/context-recovery.js', 'js/3d/scene.js', 'the scene gates recovery'],
+    ['js/3d/capability.js', 'js/main.js', 'boot asks the capability module, never the reverse'],
+    ['js/3d/scene.js', 'js/main.js', 'boot attaches the scene last'],
+  ];
+  for (const [before, after, why] of dependencies) {
+    const a = order.indexOf(before);
+    const b = order.indexOf(after);
+    expect(C, 'lint: ' + before + ' is declared before ' + after,
+      a !== -1 && b !== -1 && a < b,
+      a === -1 ? before + ' is not declared' : b === -1 ? after + ' is not declared' : why);
+  }
+
+  /* One context, acquired once. The renderer is handed the context the probe
+     acquired; a renderer that could create its own could create a second one
+     with different attributes, and the capability answer would stop describing
+     what the player sees. */
+  const jsDir = path.join(ROOT, 'js');
+  const files = exists(jsDir) ? walk(jsDir, []).filter((f) => f.endsWith('.js')) : [];
+  const callers = files.filter((f) => /\.getContext\s*\(/.test(read(f))).map(rel);
+  expect(C, 'lint: exactly one module acquires a WebGL context, and it is the capability probe',
+    callers.length === 1 && callers[0] === 'js/3d/capability.js',
+    'callers: ' + (callers.join(', ') || 'none'));
+
+  /* The temporary frame driver must stay visible until it is deleted. */
+  const main = read(path.join(ROOT, 'js', 'main.js'));
+  expect(C, 'lint: the temporary frame driver in main.js is still marked temporary',
+    /TEMPORARY/.test(main), 'js/engine.js must delete it in the same change that replaces it');
+
+  pass(C, 'note: the checks in this section are lints, not reachability evidence',
+    'see tools/boot-browser-test.js and tools/render-browser-test.js');
+}
+
+async function checkBrowser() {
   if (!BROWSER_REQUIRED) {
-    skip(C, 'boot browser suite',
+    skip('browser', 'boot browser suite',
+      'browser suites were not requested. Run with --browser or SAKARTVELO_BROWSER_REQUIRED=1. ' +
+      'A skip is not a pass: this run is RED.');
+    skip('browser', 'render browser suite',
       'browser suites were not requested. Run with --browser or SAKARTVELO_BROWSER_REQUIRED=1. ' +
       'A skip is not a pass: this run is RED.');
     return;
   }
 
-  let suite;
-  try {
-    suite = require('./boot-browser-test.js');
-  } catch (error) {
-    fail(C, 'boot browser suite could not be loaded', String((error && error.message) || error));
-    return;
-  }
+  const suites = [
+    ['./boot-browser-test.js', 'browser-boot'],
+    ['./render-browser-test.js', 'browser-render'],
+  ];
 
-  let result;
-  try {
-    result = await suite.run();
-  } catch (error) {
-    fail(C, 'boot browser suite crashed', String((error && error.stack) || error));
-    return;
-  }
+  for (const [file, C] of suites) {
+    let suite;
+    try {
+      suite = require(file);
+    } catch (error) {
+      fail(C, 'suite could not be loaded', String((error && error.message) || error));
+      continue;
+    }
 
-  if (!result.available) {
-    /* With browser suites required, a missing browser is a FAILURE, never a
-       quiet skip. A machine with no browser is a red build. */
-    fail(C, 'browser is available', result.reason + ' — browser suites are required for a green run');
-    return;
-  }
+    let result;
+    try {
+      result = await suite.run();
+    } catch (error) {
+      fail(C, 'suite crashed', String((error && error.stack) || error));
+      continue;
+    }
 
-  pass(C, 'browser is available', '');
-  for (const check of result.checks) {
-    record(C, check.name, check.ok, check.detail);
+    if (!result.available) {
+      /* With browser suites required, a missing browser is a FAILURE, never a
+         quiet skip. A machine with no browser is a red build. */
+      fail(C, 'browser is available',
+        result.reason + ' — browser suites are required for a green run');
+      continue;
+    }
+
+    pass(C, 'browser is available', '');
+    for (const check of result.checks) {
+      record(C, check.name, check.ok, check.detail);
+    }
   }
 }
 
@@ -333,6 +443,8 @@ function report() {
   checkDependencyBan();
   checkDocs();
   checkBootLints();
+  checkArchitectureLints();
+  checkNodeSuites();
   await checkBrowser();
   process.exit(report());
 })().catch((error) => {

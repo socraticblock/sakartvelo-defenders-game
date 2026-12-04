@@ -78,6 +78,13 @@ async function readState(page) {
       refusalMessage: message ? message.textContent : '',
       refusalRole: refusal ? refusal.getAttribute('role') : null,
       refusalReasonAttr: refusal ? refusal.getAttribute('data-reason') : null,
+      // What the document itself declares, so the boot record's claim about the
+      // script order can be checked against the markup rather than against a
+      // literal copied into this file.
+      domScripts: Array.prototype.map.call(
+        document.querySelectorAll('script[src]'),
+        (s) => s.getAttribute('src')
+      ),
       // An independent witness that a webgl2 context really exists on the
       // canvas, rather than trusting the boot record's own claim.
       contextWitness: canvas ? canvas.getContext('webgl2') !== null : false,
@@ -160,7 +167,7 @@ async function run() {
         state.boot ? String(state.boot.renderer) : 'no boot record');
       recorder.expect('A: boot record lists the declared scripts in order',
         !!state.boot && Array.isArray(state.boot.scripts) &&
-        state.boot.scripts.join(',') === 'js/3d/capability.js,js/main.js',
+        state.boot.scripts.join(',') === state.domScripts.join(','),
         state.boot ? JSON.stringify(state.boot.scripts) : 'no boot record');
 
       await context.close();
@@ -246,6 +253,45 @@ async function run() {
         state.refusalVisible === true && state.refusalMessage.trim().length > 0,
         JSON.stringify(state.refusalMessage));
       recorder.expect('C: a missing module did not produce an uncaught page error',
+        sink.consoleErrors.filter((e) => e.startsWith('pageerror')).length === 0,
+        sink.consoleErrors.join(' | '));
+
+      await context.close();
+    }
+
+    /* ---------------------------------------------------------- scenario D */
+    {
+      const context = await browser.newContext({ viewport: { width: 412, height: 892 } });
+      const page = await context.newPage();
+      const sink = { consoleErrors: [], failedRequests: [], badResponses: [] };
+      attachDiagnostics(page, sink);
+
+      /* Boot depends on nine modules now, not one. Any of them failing to load
+         must reach the player as a refusal rather than as a blank canvas or a
+         half-built board — so a different module is defeated here, to show the
+         check is general and not a special case for the capability probe. */
+      await page.route('**/js/3d/terrain.js', (route) => route.abort());
+
+      await page.goto(base, { waitUntil: 'load' });
+      await page.waitForFunction(() => !!window.__SAKARTVELO_BOOT__, null, { timeout: 10000 });
+      const state = await readState(page);
+
+      recorder.expect('D: boot was refused',
+        !!state.boot && state.boot.refused === true, '');
+      recorder.expect('D: refusal reason is module-missing',
+        !!state.boot && state.boot.reason === 'module-missing',
+        state.boot ? String(state.boot.reason) : 'no boot record');
+      recorder.expect('D: the record names the module that failed to load',
+        !!state.boot && state.boot.missingModule === 'js/3d/terrain.js',
+        state.boot ? String(state.boot.missingModule) : 'no boot record');
+      recorder.expect('D: game surface is hidden',
+        state.gameVisible === false, '');
+      recorder.expect('D: refusal surface is visible with a sentence',
+        state.refusalVisible === true && state.refusalMessage.trim().length > 0,
+        JSON.stringify(state.refusalMessage));
+      recorder.expect('D: no scene was claimed',
+        !!state.boot && state.boot.sceneCreated === false, '');
+      recorder.expect('D: a missing module did not produce an uncaught page error',
         sink.consoleErrors.filter((e) => e.startsWith('pageerror')).length === 0,
         sink.consoleErrors.join(' | '));
 

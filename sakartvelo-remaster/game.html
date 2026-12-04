@@ -115,8 +115,28 @@
 </noscript>
 
 <!-- Dependency order is declared here and checked by tools/verify.js.
-     capability before boot: boot asks the capability module, never the reverse. -->
+     Content before the geometry that reads it; geometry before the renderer that
+     uploads it; the capability probe before the boot that asks it. Boot is last
+     because it is the only module that depends on all of them.
+
+     The kits are loaded after the terrain and before the scene. Nothing draws
+     them yet — there is no simulation to place actors — but they are shipped
+     code, and a shipped script that fails to load must be a refusal at boot
+     rather than an undefined global later. -->
+<script src="js/data.js"></script>
+<script src="js/3d/mesh.js"></script>
+<script src="js/3d/projection.js"></script>
+<script src="js/3d/quality.js"></script>
+<script src="js/3d/context-recovery.js"></script>
+<script src="js/3d/terrain.js"></script>
+<script src="js/3d/props.js"></script>
+<script src="js/3d/tower-kit.js"></script>
+<script src="js/3d/enemy-kit.js"></script>
+<script src="js/3d/hero-kit.js"></script>
+<script src="js/3d/vfx.js"></script>
 <script src="js/3d/capability.js"></script>
+<script src="js/3d/native-presentation.js"></script>
+<script src="js/3d/scene.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>
