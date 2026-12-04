@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#14110c">
+<title>Sakartvelo Defenders</title>
+<!--
+  The game. There is no build step and no runtime dependency: this file loads
+  plain scripts in a declared order. See docs/UNIFIED-3D-BASELINE.md.
+
+  Portrait-first. Actual portrait-phone play is authoritative.
+-->
+<style>
+  :root {
+    --gold: #d4a017;
+    --parchment: #f0e6d2;
+    --ink: #14110c;
+    --ink-soft: #1e1a13;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--ink);
+    color: var(--parchment);
+    font-family: Georgia, 'Times New Roman', serif;
+    overscroll-behavior: none;
+  }
+
+  #app {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    /* Portrait-first: the surface is the viewport, and the safe areas are
+       respected rather than covered. */
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+             env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  #screen-game {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+  }
+
+  #game-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    /* The canvas is the whole playfield; touch gestures belong to the game,
+       not to the browser's scroll or zoom. */
+    touch-action: none;
+    background: var(--ink-soft);
+  }
+
+  #screen-boot,
+  #screen-refusal {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    padding: 2rem;
+    text-align: center;
+  }
+
+  #screen-boot p { opacity: 0.7; }
+
+  #screen-refusal h1 {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--gold);
+  }
+
+  #screen-refusal p {
+    margin: 0;
+    max-width: 32ch;
+    line-height: 1.5;
+  }
+
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="screen-boot">
+    <p>Loading…</p>
+  </div>
+
+  <div id="screen-game" hidden>
+    <canvas id="game-canvas" aria-label="Sakartvelo Defenders playfield"></canvas>
+  </div>
+
+  <div id="screen-refusal" role="alert" hidden>
+    <h1>Sakartvelo Defenders</h1>
+    <p id="refusal-message"></p>
+  </div>
+
+</div>
+
+<noscript>
+  <p style="padding:2rem;text-align:center">
+    This game needs JavaScript, which this browser has turned off.
+  </p>
+</noscript>
+
+<!-- Dependency order is declared here and checked by tools/verify.js.
+     capability before boot: boot asks the capability module, never the reverse. -->
+<script src="js/3d/capability.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
